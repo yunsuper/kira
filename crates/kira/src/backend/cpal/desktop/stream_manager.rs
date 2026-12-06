@@ -188,14 +188,21 @@ impl StreamManager {
 			// see: https://github.com/tesselode/kira/issues/38
 			#[cfg(not(target_os = "macos"))]
 			if !self.custom_device {
-				if let Ok((device, mut config)) = default_device_and_config() {
+				// [yunsuper patch] Only compare the default device id every tick.
+				// `default_output_config()` activates a WASAPI audio client, which spawns a
+				// Windows audio work-item thread every time (one per 500 ms tick). Under MO2's
+				// usvfs each of those threads leaks 2 Event handles. The config (and sample
+				// rate) is only queried when the default device actually changed.
+				if let Some(device) = cpal::default_host().default_output_device() {
 					let device_id = device_id(&device);
-					let sample_rate = config.sample_rate;
-					if device_id != self.device_id || sample_rate != self.sample_rate {
-						self.stop_stream();
-						*unhandled_stream_error_consumer = self
-							.start_stream(&device, &mut config, num_stream_errors_discarded.clone())
-							.unwrap();
+					if device_id != self.device_id {
+						if let Ok(config) = device.default_output_config() {
+							let mut config = config.config();
+							self.stop_stream();
+							*unhandled_stream_error_consumer = self
+								.start_stream(&device, &mut config, num_stream_errors_discarded.clone())
+								.unwrap();
+						}
 					}
 				}
 			}
